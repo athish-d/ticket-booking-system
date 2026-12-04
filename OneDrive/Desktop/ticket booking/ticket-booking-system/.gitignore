@@ -1,4 +1,4 @@
-# ── Node ───────────────────────────────────
+ # ── Node ───────────────────────────────────
 node_modules/
 npm-debug.log*
 yarn-debug.log*
@@ -17,3 +17,18 @@ frontend/.vite/
 # ── OS artefacts ────────────────────────────
 .DS_Store
 Thumbs.db
+
+# SonarQube generated files
+.scannerwork/
+
+# Backup files
+*.backup
+
+# Test coverage
+coverage/
+backend/coverage/
+
+# Terraform generated files
+.terraform/
+*.tfstate
+*.tfstate.*
