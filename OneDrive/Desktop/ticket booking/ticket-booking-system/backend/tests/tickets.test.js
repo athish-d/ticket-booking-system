@@ -111,3 +111,52 @@ test('DELETE /api/tickets/:id deletes a booking', async () => {
 
   assert.equal(response.status, 200);
 });
+
+
+test('GET /api/tickets returns all bookings', async () => {
+  // Create a booking first
+  await fetch(`${baseUrl}/api/tickets`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      event_name: 'Coverage Event',
+      customer_name: 'Coverage User',
+      seat_number: 'B10',
+      show_date: '2026-12-15'
+    })
+  });
+
+  const response = await fetch(`${baseUrl}/api/tickets`);
+  const data = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.ok(data.length > 0);
+});
+
+test('PATCH rejects an invalid booking status', async () => {
+  const response = await fetch(`${baseUrl}/api/tickets/1`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'INVALID' })
+  });
+
+  assert.equal(response.status, 400);
+});
+
+test('PATCH returns 404 for a missing ticket', async () => {
+  const response = await fetch(`${baseUrl}/api/tickets/9999`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'CANCELLED' })
+  });
+
+  assert.equal(response.status, 404);
+});
+
+test('DELETE returns 404 for a missing ticket', async () => {
+  const response = await fetch(`${baseUrl}/api/tickets/9999`, {
+    method: 'DELETE'
+  });
+
+  assert.equal(response.status, 404);
+});
