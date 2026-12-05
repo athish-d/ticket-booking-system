@@ -15,7 +15,7 @@ pipeline {
 
         stage('Backend Tests') {
             steps {
-                dir('backend') {
+                dir('OneDrive/Desktop/ticket booking/ticket-booking-system/backend') {
                     sh 'npm ci'
                     sh 'npm test'
                 }
@@ -24,7 +24,7 @@ pipeline {
 
         stage('Frontend Build') {
             steps {
-                dir('frontend') {
+                dir('OneDrive/Desktop/ticket booking/ticket-booking-system/frontend') {
                     sh 'npm ci'
                     sh 'npm run build'
                 }
@@ -36,9 +36,12 @@ pipeline {
                 script {
                     def scannerHome = tool 'SonarScanner'
 
+                    dir('OneDrive/Desktop/ticket booking/ticket-booking-system'){
+
                     withSonarQubeEnv('SonarQube') {
                         sh "${scannerHome}/bin/sonar-scanner"
-                    }
+                      }
+                   }
                 }
             }
         }
