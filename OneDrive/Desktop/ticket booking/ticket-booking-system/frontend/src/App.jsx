@@ -45,7 +45,9 @@ export default function App() {
     }
   }, []);
 
-  useEffect(() => { fetchTickets(); }, [fetchTickets]);
+  useEffect(() => {
+  void fetchTickets();
+}, [fetchTickets]);
 
   // ── Auto-clear flash messages ──────────────────────────────
   useEffect(() => {
@@ -93,7 +95,7 @@ export default function App() {
 
       setSuccess(`✅ Ticket #${data.id} booked for "${data.event_name}" – Seat ${data.seat_number}`);
       setForm(EMPTY_FORM);
-      fetchTickets();
+      await fetchTickets();
     } catch (err) {
       setError(err.message);
     } finally {

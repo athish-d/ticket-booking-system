@@ -25,8 +25,11 @@ COPY backend/ ./
 WORKDIR /app
 COPY db/ ./db/
 
-# Create persistent database directory
-RUN mkdir -p /app/db
+# Create app directory and assign ownership
+RUN mkdir -p /app/db && chown -R node:node /app
+
+# Run application as non-root user
+USER node
 
 # Backend port
 EXPOSE 5001
