@@ -6,6 +6,10 @@ pipeline {
         nodejs 'NodeJS-22'
     }
 
+    environment {
+        DOCKERHUB_REPO = 'athish28/ticket-booking-backend'
+    }
+
     stages {
         stage('Checkout') {
             steps {
@@ -60,15 +64,54 @@ pipeline {
                 }
             }
         }
+
+        stage('Docker Build & Push') {
+            steps {
+                dir('OneDrive/Desktop/ticket booking/ticket-booking-system') {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'dockerhub-credentials',
+                            usernameVariable: 'DOCKERHUB_USERNAME',
+                            passwordVariable: 'DOCKERHUB_PASSWORD'
+                        )
+                    ]) {
+                        sh '''
+                            set -eu
+                            set +x
+
+                            IMAGE="$DOCKERHUB_REPO:$BUILD_NUMBER"
+                            LATEST="$DOCKERHUB_REPO:latest"
+
+                            echo "$DOCKERHUB_PASSWORD" | docker login \
+                                --username "$DOCKERHUB_USERNAME" \
+                                --password-stdin
+
+                            trap 'docker logout >/dev/null 2>&1 || true' EXIT
+
+                            docker build \
+                                -f backend/Dockerfile \
+                                -t "$IMAGE" \
+                                -t "$LATEST" \
+                                .
+
+                            docker push "$IMAGE"
+                            docker push "$LATEST"
+
+                            echo "Docker image pushed successfully!"
+                        '''
+                    }
+                }
+            }
+        }
     }
 
     post {
         success {
-            echo 'CI Pipeline completed successfully!'
+            echo 'CI/CD Pipeline completed successfully!'
         }
 
         failure {
-            echo 'CI Pipeline failed. Check the stage logs.'
+            echo 'Pipeline failed. Check the stage logs.'
         }
     }
 }

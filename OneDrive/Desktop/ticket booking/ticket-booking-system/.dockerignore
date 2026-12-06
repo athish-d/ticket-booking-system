@@ -1,0 +1,26 @@
+# Dependencies
+**/node_modules
+
+# Build output
+**/dist
+**/coverage
+
+# SQLite database files - protect real booking data
+db/*.sqlite
+db/*.sqlite-*
+db/*.db
+
+# Git
+.git
+.gitignore
+
+# SonarQube
+.scannerwork
+
+# Logs
+*.log
+
+# Environment secrets
+.env
+.env.*
+
