@@ -7,7 +7,8 @@ pipeline {
     }
 
     environment {
-        DOCKERHUB_REPO = 'athish28/ticket-booking-backend'
+        BACKEND_REPO = 'athish28/ticket-booking-backend'
+        FRONTEND_REPO = 'athish28/ticket-booking-frontend'
     }
 
     stages {
@@ -79,8 +80,8 @@ pipeline {
                             set -eu
                             set +x
 
-                            IMAGE="$DOCKERHUB_REPO:$BUILD_NUMBER"
-                            LATEST="$DOCKERHUB_REPO:latest"
+                            BACKEND_IMAGE="$BACKEND_REPO:$BUILD_NUMBER"
+                            FRONTEND_IMAGE="$FRONTEND_REPO:$BUILD_NUMBER"
 
                             echo "$DOCKERHUB_PASSWORD" | docker login \
                                 --username "$DOCKERHUB_USERNAME" \
@@ -88,16 +89,33 @@ pipeline {
 
                             trap 'docker logout >/dev/null 2>&1 || true' EXIT
 
+                            echo "Building backend image..."
+
                             docker build \
                                 -f backend/Dockerfile \
-                                -t "$IMAGE" \
-                                -t "$LATEST" \
+                                -t "$BACKEND_IMAGE" \
+                                -t "$BACKEND_REPO:latest" \
                                 .
 
-                            docker push "$IMAGE"
-                            docker push "$LATEST"
+                            echo "Building frontend image..."
 
-                            echo "Docker image pushed successfully!"
+                            docker build \
+                                -f frontend/Dockerfile \
+                                -t "$FRONTEND_IMAGE" \
+                                -t "$FRONTEND_REPO:latest" \
+                                frontend
+
+                            echo "Pushing backend images..."
+
+                            docker push "$BACKEND_IMAGE"
+                            docker push "$BACKEND_REPO:latest"
+
+                            echo "Pushing frontend images..."
+
+                            docker push "$FRONTEND_IMAGE"
+                            docker push "$FRONTEND_REPO:latest"
+
+                            echo "Both Docker images pushed successfully!"
                         '''
                     }
                 }
