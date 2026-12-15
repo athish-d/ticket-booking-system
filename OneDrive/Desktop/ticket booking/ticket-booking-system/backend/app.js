@@ -20,22 +20,29 @@ function createApp(db) {
 
   app.use(express.json());
 
-  function toDateStr(val) {
-    if (!val) return null;
-    return String(val).split('T')[0];
+function toDateStr(val) {
+  if (!val) return null;
+
+  if (val instanceof Date) {
+    return val.toISOString().slice(0, 10);
   }
 
-  app.get('/api/tickets', (req, res) => {
+  return String(val).split('T')[0];
+}
+
+  // GET: Retrieve all tickets
+  app.get('/api/tickets', async (req, res) => {
     try {
-      const rows = db.prepare(
+      const result = await db.query(
         `SELECT id, event_name, customer_name, seat_number,
                 show_date, status, created_at, updated_at
-         FROM tickets ORDER BY created_at DESC`
-      ).all();
+         FROM tickets
+         ORDER BY created_at DESC`
+      );
 
-      res.json(rows.map(r => ({
-        ...r,
-        show_date: toDateStr(r.show_date)
+      res.json(result.rows.map(row => ({
+        ...row,
+        show_date: toDateStr(row.show_date)
       })));
     } catch (err) {
       console.error('GET /api/tickets', err);
@@ -43,27 +50,43 @@ function createApp(db) {
     }
   });
 
-  app.post('/api/tickets', (req, res) => {
+  // POST: Create a new booking
+  app.post('/api/tickets', async (req, res) => {
     const { event_name, customer_name, seat_number, show_date } = req.body;
 
-    if (!event_name || !customer_name || !seat_number || !show_date) {
+    if (
+      typeof event_name !== 'string' || !event_name.trim() ||
+      typeof customer_name !== 'string' || !customer_name.trim() ||
+      typeof seat_number !== 'string' || !seat_number.trim() ||
+      !show_date
+    ) {
       return res.status(400).json({
         error: 'event_name, customer_name, seat_number and show_date are required.',
       });
     }
 
     try {
-      const result = db.prepare(
-        `INSERT INTO tickets (event_name, customer_name, seat_number, show_date)
-         VALUES (?, ?, ?, ?)`
-      ).run(event_name.trim(), customer_name.trim(), seat_number.trim(), show_date);
+      const result = await db.query(
+        `INSERT INTO tickets
+          (event_name, customer_name, seat_number, show_date)
+         VALUES ($1, $2, $3, $4)
+         RETURNING *`,
+        [
+          event_name.trim(),
+          customer_name.trim(),
+          seat_number.trim(),
+          show_date
+        ]
+      );
 
-      const row = db.prepare('SELECT * FROM tickets WHERE id = ?')
-        .get(result.lastInsertRowid);
+      const row = result.rows[0];
 
-      res.status(201).json({ ...row, show_date: toDateStr(row.show_date) });
+      res.status(201).json({
+        ...row,
+        show_date: toDateStr(row.show_date)
+      });
     } catch (err) {
-      if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      if (err.code === '23505') {
         return res.status(409).json({
           error: `Seat "${seat_number}" for "${event_name}" on ${show_date} is already booked.`,
         });
@@ -74,38 +97,53 @@ function createApp(db) {
     }
   });
 
-  app.patch('/api/tickets/:id', (req, res) => {
+  // PATCH: Update booking status
+  app.patch('/api/tickets/:id', async (req, res) => {
     const { id } = req.params;
     const { status } = req.body;
 
     if (!['BOOKED', 'CANCELLED'].includes(status)) {
-      return res.status(400).json({ error: 'status must be BOOKED or CANCELLED.' });
+      return res.status(400).json({
+        error: 'status must be BOOKED or CANCELLED.'
+      });
     }
 
     try {
-      const result = db.prepare(
-        'UPDATE tickets SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
-      ).run(status, id);
+      const result = await db.query(
+        `UPDATE tickets
+         SET status = $1, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $2
+         RETURNING *`,
+        [status, id]
+      );
 
-      if (result.changes === 0) {
+      if (result.rowCount === 0) {
         return res.status(404).json({ error: `Ticket ${id} not found.` });
       }
 
-      const row = db.prepare('SELECT * FROM tickets WHERE id = ?').get(id);
-      res.json({ ...row, show_date: toDateStr(row.show_date) });
+      const row = result.rows[0];
+
+      res.json({
+        ...row,
+        show_date: toDateStr(row.show_date)
+      });
     } catch (err) {
       console.error(`PATCH /api/tickets/${id}`, err);
       res.status(500).json({ error: 'Internal server error' });
     }
   });
 
-  app.delete('/api/tickets/:id', (req, res) => {
+  // DELETE: Remove a booking
+  app.delete('/api/tickets/:id', async (req, res) => {
     const { id } = req.params;
 
     try {
-      const result = db.prepare('DELETE FROM tickets WHERE id = ?').run(id);
+      const result = await db.query(
+        'DELETE FROM tickets WHERE id = $1',
+        [id]
+      );
 
-      if (result.changes === 0) {
+      if (result.rowCount === 0) {
         return res.status(404).json({ error: `Ticket ${id} not found.` });
       }
 

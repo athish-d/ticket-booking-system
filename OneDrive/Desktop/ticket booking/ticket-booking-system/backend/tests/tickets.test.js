@@ -1,22 +1,32 @@
 
-const { test, before, after } = require('node:test');
+require('dotenv').config();
+
+const { test, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
-const Database = require('better-sqlite3');
-const fs = require('node:fs');
-const path = require('node:path');
+const { Pool } = require('pg');
 
 const createApp = require('../app');
 
-let db;
+// Explicitly connect tests to the test database.
+// Never use the development database for automated tests.
+const db = new Pool({
+  host: process.env.DB_HOST || '127.0.0.1',
+  port: Number(process.env.DB_PORT || 5432),
+  database: 'ticketbooking_test',
+  user: process.env.DB_USER || 'ticketadmin',
+  password: process.env.DB_PASSWORD,
+});
+
 let server;
 let baseUrl;
 
 before(async () => {
-  db = new Database(':memory:');
+  // Verify that tests are connected to the correct database.
+  const result = await db.query('SELECT current_database() AS name');
 
-  const schemaPath = path.join(__dirname, '../../db/schema.sql');
-  const schema = fs.readFileSync(schemaPath, 'utf8');
-  db.exec(schema);
+  if (result.rows[0].name !== 'ticketbooking_test') {
+    throw new Error('Tests must run against ticketbooking_test only');
+  }
 
   const app = createApp(db);
 
@@ -28,6 +38,11 @@ before(async () => {
   baseUrl = `http://127.0.0.1:${address.port}`;
 });
 
+// Give every test a clean table and predictable IDs.
+beforeEach(async () => {
+  await db.query('TRUNCATE TABLE tickets RESTART IDENTITY');
+});
+
 after(async () => {
   if (server) {
     await new Promise((resolve, reject) =>
@@ -35,7 +50,7 @@ after(async () => {
     );
   }
 
-  if (db) db.close();
+  await db.end();
 });
 
 test('GET /api/tickets returns an empty list initially', async () => {
@@ -67,14 +82,25 @@ test('POST /api/tickets creates a booking', async () => {
 });
 
 test('POST /api/tickets rejects duplicate seat booking', async () => {
+  const booking = {
+    event_name: 'DevOps Test Event',
+    customer_name: 'Test User',
+    seat_number: 'A10',
+    show_date: '2026-12-10'
+  };
+
+  await fetch(`${baseUrl}/api/tickets`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(booking)
+  });
+
   const response = await fetch(`${baseUrl}/api/tickets`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      event_name: 'DevOps Test Event',
-      customer_name: 'Another User',
-      seat_number: 'A10',
-      show_date: '2026-12-10'
+      ...booking,
+      customer_name: 'Another User'
     })
   });
 
@@ -92,7 +118,17 @@ test('POST /api/tickets rejects missing fields', async () => {
 });
 
 test('PATCH /api/tickets/:id cancels a booking', async () => {
-  const response = await fetch(`${baseUrl}/api/tickets/1`, {
+  const created = await db.query(
+    `INSERT INTO tickets
+      (event_name, customer_name, seat_number, show_date)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id`,
+    ['Test Event', 'Test User', 'A1', '2026-12-10']
+  );
+
+  const id = created.rows[0].id;
+
+  const response = await fetch(`${baseUrl}/api/tickets/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status: 'CANCELLED' })
@@ -105,32 +141,36 @@ test('PATCH /api/tickets/:id cancels a booking', async () => {
 });
 
 test('DELETE /api/tickets/:id deletes a booking', async () => {
-  const response = await fetch(`${baseUrl}/api/tickets/1`, {
+  const created = await db.query(
+    `INSERT INTO tickets
+      (event_name, customer_name, seat_number, show_date)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id`,
+    ['Test Event', 'Test User', 'A1', '2026-12-10']
+  );
+
+  const id = created.rows[0].id;
+
+  const response = await fetch(`${baseUrl}/api/tickets/${id}`, {
     method: 'DELETE'
   });
 
   assert.equal(response.status, 200);
 });
 
-
 test('GET /api/tickets returns all bookings', async () => {
-  // Create a booking first
-  await fetch(`${baseUrl}/api/tickets`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      event_name: 'Coverage Event',
-      customer_name: 'Coverage User',
-      seat_number: 'B10',
-      show_date: '2026-12-15'
-    })
-  });
+  await db.query(
+    `INSERT INTO tickets
+      (event_name, customer_name, seat_number, show_date)
+     VALUES ($1, $2, $3, $4)`,
+    ['Coverage Event', 'Coverage User', 'B10', '2026-12-15']
+  );
 
   const response = await fetch(`${baseUrl}/api/tickets`);
   const data = await response.json();
 
   assert.equal(response.status, 200);
-  assert.ok(data.length > 0);
+  assert.equal(data.length, 1);
 });
 
 test('PATCH rejects an invalid booking status', async () => {

@@ -1,0 +1,48 @@
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: ticket-postgres
+    restart: unless-stopped
+    env_file:
+      - backend/.env
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - ticket-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: ticket-booking-backend
+    restart: unless-stopped
+    env_file:
+      - backend/.env
+    environment:
+      DB_HOST: postgres
+    ports:
+      - "127.0.0.1:5001:5001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: ticket-booking-frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:80"
+    depends_on:
+      - backend
+
+volumes:
+  ticket-postgres-data:
+    external: true

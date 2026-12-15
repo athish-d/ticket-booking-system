@@ -1,11 +1,21 @@
-const fs = require('fs');
-const path = require('path');
-const Database = require('better-sqlite3');
 
-const db = new Database(path.join(__dirname, '..', 'db', 'ticket-booking.sqlite'));
-const schema = path.join(__dirname, '..', 'db', 'schema.sql');
+const { Pool } = require('pg');
 
-db.pragma('journal_mode = WAL');
-db.exec(fs.readFileSync(schema, 'utf8'));
+const pool = new Pool({
+  host: process.env.DB_HOST || '127.0.0.1',
+  port: Number(process.env.DB_PORT || 5432),
+  database: process.env.DB_NAME || 'ticketbooking',
+  user: process.env.DB_USER || 'ticketadmin',
+  password: process.env.DB_PASSWORD,
 
-module.exports = db;
+  max: 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 5000,
+});
+
+// Log unexpected errors on idle connections.
+pool.on('error', (err) => {
+  console.error('Unexpected PostgreSQL pool error:', err);
+});
+
+module.exports = pool;

@@ -2,6 +2,10 @@
 pipeline {
     agent any
 
+    options {
+       disableConcurrentBuilds()
+    }
+
     tools {
         nodejs 'NodeJS-22'
     }
@@ -19,14 +23,69 @@ pipeline {
         }
 
         stage('Backend Tests') {
-            steps {
-                dir('OneDrive/Desktop/ticket booking/ticket-booking-system/backend') {
-                    sh 'npm ci'
-                    sh 'npm test'
-                }
-            }
-        }
+    steps {
+        dir('OneDrive/Desktop/ticket booking/ticket-booking-system') {
+            sh '''
+                set -eu
 
+               CONTAINER="jenkins-postgres-test-${BUILD_NUMBER}"
+               CI_DB_PASSWORD="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+
+                cleanup() {
+                    docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+                }
+
+                trap cleanup EXIT
+
+                echo "Starting temporary PostgreSQL..."
+
+                docker run -d \
+                    --name "$CONTAINER" \
+                    -e POSTGRES_DB=ticketbooking_test \
+                    -e POSTGRES_USER=ticketadmin \
+                    -e POSTGRES_PASSWORD="$CI_DB_PASSWORD" \
+                    -p 127.0.0.1:55432:5432 \
+                    postgres:17
+
+                echo "Waiting for PostgreSQL..."
+
+                for i in $(seq 1 30); do
+                    if docker exec "$CONTAINER" \
+                        pg_isready -U ticketadmin -d ticketbooking_test
+                    then
+                        break
+                    fi
+                    sleep 2
+                done
+
+                docker exec "$CONTAINER" \
+                    pg_isready -U ticketadmin -d ticketbooking_test
+
+                echo "Initializing database schema..."
+
+                docker exec -i "$CONTAINER" \
+                    psql -U ticketadmin -d ticketbooking_test \
+                    < db/postgres-schema.sql
+
+                echo "Running backend integration tests..."
+
+                cd backend
+
+                DB_HOST=127.0.0.1 \
+                DB_PORT=55432 \
+                DB_USER=ticketadmin \
+                DB_PASSWORD="$CI_DB_PASSWORD" \
+                npm ci
+
+                DB_HOST=127.0.0.1 \
+                DB_PORT=55432 \
+                DB_USER=ticketadmin \
+                DB_PASSWORD="$CI_DB_PASSWORD" \
+                npm test
+            '''
+        }
+    }
+}
         stage('Frontend Build') {
             steps {
                 dir('OneDrive/Desktop/ticket booking/ticket-booking-system/frontend') {

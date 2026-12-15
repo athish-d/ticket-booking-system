@@ -23,6 +23,8 @@ Thumbs.db
 
 # Backup files
 *.backup
+*.dump
+backups/
 
 # Test coverage
 coverage/
@@ -32,3 +34,4 @@ backend/coverage/
 .terraform/
 *.tfstate
 *.tfstate.*
+backups/
