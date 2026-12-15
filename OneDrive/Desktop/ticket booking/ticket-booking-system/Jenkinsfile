@@ -26,7 +26,8 @@ pipeline {
     steps {
         dir('OneDrive/Desktop/ticket booking/ticket-booking-system') {
             sh '''
-                set -eu
+               set -eu
+               set +x 
 
                CONTAINER="jenkins-postgres-test-${BUILD_NUMBER}"
                CI_DB_PASSWORD="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
