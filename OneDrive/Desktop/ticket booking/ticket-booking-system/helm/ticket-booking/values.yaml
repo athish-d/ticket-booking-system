@@ -5,7 +5,7 @@ frontend:
   replicaCount: 1
   image:
     repository: athish28/ticket-booking-frontend
-    tag: "22"
+    tag: "23"
     pullPolicy: IfNotPresent
   service:
     port: 80
@@ -14,7 +14,7 @@ backend:
   replicaCount: 1
   image:
     repository: athish28/ticket-booking-backend
-    tag: "22"
+    tag: "23"
     pullPolicy: IfNotPresent
   service:
     port: 5001
