@@ -3,7 +3,7 @@ pipeline {
     agent any
 
     options {
-       disableConcurrentBuilds()
+        disableConcurrentBuilds()
     }
 
     tools {
@@ -16,6 +16,7 @@ pipeline {
     }
 
     stages {
+
         stage('Checkout') {
             steps {
                 checkout scm
@@ -23,70 +24,71 @@ pipeline {
         }
 
         stage('Backend Tests') {
-    steps {
-        dir('OneDrive/Desktop/ticket booking/ticket-booking-system') {
-            sh '''
-               set -eu
-               set +x 
+            steps {
+                dir('OneDrive/Desktop/ticket booking/ticket-booking-system') {
+                    sh '''
+                        set -eu
+                        set +x
 
-               CONTAINER="jenkins-postgres-test-${BUILD_NUMBER}"
-               CI_DB_PASSWORD="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+                        CONTAINER="jenkins-postgres-test-${BUILD_NUMBER}"
+                        CI_DB_PASSWORD="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \\n')"
 
-                cleanup() {
-                    docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+                        cleanup() {
+                            docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+                        }
+
+                        trap cleanup EXIT
+
+                        echo "Starting temporary PostgreSQL..."
+
+                        docker run -d \
+                            --name "$CONTAINER" \
+                            -e POSTGRES_DB=ticketbooking_test \
+                            -e POSTGRES_USER=ticketadmin \
+                            -e POSTGRES_PASSWORD="$CI_DB_PASSWORD" \
+                            -p 127.0.0.1:55432:5432 \
+                            postgres:17
+
+                        echo "Waiting for PostgreSQL..."
+
+                        for i in $(seq 1 30); do
+                            if docker exec "$CONTAINER" \
+                                pg_isready -U ticketadmin -d ticketbooking_test
+                            then
+                                break
+                            fi
+                            sleep 2
+                        done
+
+                        docker exec "$CONTAINER" \
+                            pg_isready -U ticketadmin -d ticketbooking_test
+
+                        echo "Initializing database schema..."
+
+                        docker exec -i "$CONTAINER" \
+                            psql -U ticketadmin -d ticketbooking_test \
+                            < db/postgres-schema.sql
+
+                        echo "Running backend integration tests..."
+
+                        cd backend
+
+                        DB_HOST=127.0.0.1 \
+                        DB_PORT=55432 \
+                        DB_USER=ticketadmin \
+                        DB_PASSWORD="$CI_DB_PASSWORD" \
+                        npm ci
+
+                        DB_HOST=127.0.0.1 \
+                        DB_PORT=55432 \
+                        DB_USER=ticketadmin \
+                        DB_PASSWORD="$CI_DB_PASSWORD" \
+                        npm test
+                    '''
                 }
-
-                trap cleanup EXIT
-
-                echo "Starting temporary PostgreSQL..."
-
-                docker run -d \
-                    --name "$CONTAINER" \
-                    -e POSTGRES_DB=ticketbooking_test \
-                    -e POSTGRES_USER=ticketadmin \
-                    -e POSTGRES_PASSWORD="$CI_DB_PASSWORD" \
-                    -p 127.0.0.1:55432:5432 \
-                    postgres:17
-
-                echo "Waiting for PostgreSQL..."
-
-                for i in $(seq 1 30); do
-                    if docker exec "$CONTAINER" \
-                        pg_isready -U ticketadmin -d ticketbooking_test
-                    then
-                        break
-                    fi
-                    sleep 2
-                done
-
-                docker exec "$CONTAINER" \
-                    pg_isready -U ticketadmin -d ticketbooking_test
-
-                echo "Initializing database schema..."
-
-                docker exec -i "$CONTAINER" \
-                    psql -U ticketadmin -d ticketbooking_test \
-                    < db/postgres-schema.sql
-
-                echo "Running backend integration tests..."
-
-                cd backend
-
-                DB_HOST=127.0.0.1 \
-                DB_PORT=55432 \
-                DB_USER=ticketadmin \
-                DB_PASSWORD="$CI_DB_PASSWORD" \
-                npm ci
-
-                DB_HOST=127.0.0.1 \
-                DB_PORT=55432 \
-                DB_USER=ticketadmin \
-                DB_PASSWORD="$CI_DB_PASSWORD" \
-                npm test
-            '''
+            }
         }
-    }
-}
+
         stage('Frontend Build') {
             steps {
                 dir('OneDrive/Desktop/ticket booking/ticket-booking-system/frontend') {
@@ -120,7 +122,7 @@ pipeline {
                             error "Quality Gate failed: ${qg.status}"
                         }
 
-                        echo "Quality Gate passed!"
+                        echo 'Quality Gate passed!'
                     }
                 }
             }
@@ -176,6 +178,88 @@ pipeline {
                             docker push "$FRONTEND_REPO:latest"
 
                             echo "Both Docker images pushed successfully!"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('GitOps - Update Helm Image Tags') {
+            steps {
+                dir('OneDrive/Desktop/ticket booking/ticket-booking-system') {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'github-gitops-credentials',
+                            usernameVariable: 'GITHUB_USERNAME',
+                            passwordVariable: 'GITHUB_TOKEN'
+                        )
+                    ]) {
+                        sh '''
+                            set -eu
+                            set +x
+
+                            VALUES_REL="helm/ticket-booking/values.yaml"
+                            VALUES_FILE="$WORKSPACE/OneDrive/Desktop/ticket booking/ticket-booking-system/$VALUES_REL"
+                            ASKPASS="$(mktemp)"
+
+                            cleanup() {
+                                rm -f "$ASKPASS"
+                            }
+                            trap cleanup EXIT
+
+                            test -f "$VALUES_FILE"
+
+                            cat > "$ASKPASS" <<'EOF'
+#!/bin/sh
+case "$1" in
+    *Username*) printf '%s\\n' "$GITHUB_USERNAME" ;;
+    *Password*) printf '%s\\n' "$GITHUB_TOKEN" ;;
+    *) exit 1 ;;
+esac
+EOF
+
+                            chmod 700 "$ASKPASS"
+
+                            export GIT_ASKPASS="$ASKPASS"
+                            export GIT_TERMINAL_PROMPT=0
+
+                            echo "Fetching latest GitHub main..."
+
+                            git fetch origin main
+                            git checkout -B "gitops-${BUILD_NUMBER}" origin/main
+
+                            echo "Updating frontend image tag..."
+
+                            sed -i '/^frontend:/,/^backend:/ s/^[[:space:]]*tag: .*/    tag: "'"$BUILD_NUMBER"'"/' "$VALUES_FILE"
+
+                            echo "Updating backend image tag..."
+
+                            sed -i '/^backend:/,/^postgres:/ s/^[[:space:]]*tag: .*/    tag: "'"$BUILD_NUMBER"'"/' "$VALUES_FILE"
+
+                            echo "Checking Helm values..."
+
+                            grep -A 5 '^frontend:' "$VALUES_FILE"
+                            grep -A 5 '^backend:' "$VALUES_FILE"
+
+                            git add -- "$VALUES_REL"
+
+                            if git diff --cached --quiet; then
+                                echo "No Helm image tag changes detected."
+                                exit 0
+                            fi
+
+                            git diff --cached --check
+
+                            git config user.name "Jenkins"
+                            git config user.email "jenkins@localhost"
+
+                            git commit -m "GitOps: deploy image build $BUILD_NUMBER"
+
+                            echo "Pushing Helm image tag update..."
+
+                            git push origin HEAD:main
+
+                            echo "GitOps commit pushed successfully!"
                         '''
                     }
                 }
