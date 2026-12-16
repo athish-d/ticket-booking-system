@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: {{ .Values.global.namespace }}
+data:
+  01-schema.sql: |
+{{ .Files.Get "files/postgres-schema.sql" | indent 4 }}

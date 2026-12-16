@@ -1,0 +1,36 @@
+global:
+  namespace: ticket-booking
+
+frontend:
+  replicaCount: 1
+  image:
+    repository: athish28/ticket-booking-frontend
+    tag: "22"
+    pullPolicy: IfNotPresent
+  service:
+    port: 80
+
+backend:
+  replicaCount: 1
+  image:
+    repository: athish28/ticket-booking-backend
+    tag: "22"
+    pullPolicy: IfNotPresent
+  service:
+    port: 5001
+  env:
+    port: 5001
+    corsOrigins: "http://3.27.187.14"
+
+postgres:
+  image:
+    repository: postgres
+    tag: "17"
+  storage:
+    size: 5Gi
+    storageClass: local-path
+
+ingress:
+  enabled: true
+  className: traefik
+  host: ""
